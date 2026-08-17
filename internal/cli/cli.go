@@ -58,6 +58,7 @@ judges it.`,
 	root.AddCommand(newModelCommand())
 	root.AddCommand(newServiceCommand())
 	root.AddCommand(newBenchmarkCommand())
+	root.AddCommand(newIndexCommand())
 	root.AddCommand(newVersionCommand())
 
 	return root

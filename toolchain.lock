@@ -1,0 +1,10 @@
+oneapi:
+  repo: https://apt.repos.intel.com/oneapi
+  packages:
+    intel-oneapi-ccl-devel: 2022.1.0-142
+    intel-oneapi-common-oneapi-vars: 2026.0.0-235
+    intel-oneapi-common-vars: 2026.0.0-235
+    intel-oneapi-compiler-dpcpp-cpp: 2026.1.0-235
+    intel-oneapi-mkl-devel: 2026.1.0-236
+    intel-oneapi-openmp-2026.1: 2026.1.0-235
+    intel-oneapi-tbb-devel: 2023.1.0-151

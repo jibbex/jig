@@ -56,6 +56,7 @@ judges it.`,
 	root.AddCommand(newToolchainCommand())
 	root.AddCommand(newLlamaCommand())
 	root.AddCommand(newModelCommand())
+	root.AddCommand(newServiceCommand())
 	root.AddCommand(newVersionCommand())
 
 	return root

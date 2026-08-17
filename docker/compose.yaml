@@ -1,0 +1,13 @@
+# Qdrant for local RAG development. Started via `jig service qdrant up`.
+# The storage volume is bound to $XDG_DATA_HOME/jig/qdrant through the
+# JIG_QDRANT_DATA variable that command sets, so vectors never land in
+# the repository and survive container rebuilds.
+services:
+  qdrant:
+    image: qdrant/qdrant:v1.19.0
+    container_name: jig-qdrant
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    volumes:
+      - ${JIG_QDRANT_DATA:-./qdrant_storage}:/qdrant/storage

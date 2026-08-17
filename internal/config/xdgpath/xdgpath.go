@@ -74,6 +74,12 @@ func SuitesDir() string { return filepath.Join(resolved.Config, "suites") }
 // LogsDir returns the log directory.
 func LogsDir() string { return filepath.Join(resolved.State, "logs") }
 
+// EmbedStateFile returns the embedding server state file path.
+func EmbedStateFile() string { return filepath.Join(resolved.Run, "embed-server.json") }
+
+// EmbedLogFile returns the embedding server log path.
+func EmbedLogFile() string { return filepath.Join(LogsDir(), "embed-server.log") }
+
 // ModelPath resolves a logical model reference to a filesystem path.
 // Format: models/<publisher>/<repo>/<file>.gguf
 func ModelPath(publisher, repo, file string) string {

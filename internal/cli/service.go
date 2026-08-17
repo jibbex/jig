@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/jibbex/jig/internal/config"
 	"github.com/jibbex/jig/internal/service"
 	"github.com/spf13/cobra"
 )
@@ -13,10 +14,11 @@ func newServiceCommand() *cobra.Command {
 		Use:   "service",
 		Short: "Manage local infrastructure services",
 		Long: `Starts and stops the services local-ai depends on: Qdrant for
-vector storage and, later, the llama-server embedding backend.`,
+vector storage and the llama-server embedding backend.`,
 	}
 
 	cmd.AddCommand(newServiceQdrantCommand())
+	cmd.AddCommand(newServiceEmbedCommand())
 
 	return cmd
 }
@@ -82,6 +84,101 @@ func newServiceQdrantStatusCommand() *cobra.Command {
 				fmt.Printf("Qdrant: running (%s)\n", status.Detail)
 			} else {
 				fmt.Println("Qdrant: not running")
+			}
+			return nil
+		},
+	}
+}
+
+func newServiceEmbedCommand() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "embed",
+		Short: "Manage the embedding server",
+	}
+
+	cmd.AddCommand(newServiceEmbedStartCommand())
+	cmd.AddCommand(newServiceEmbedStopCommand())
+	cmd.AddCommand(newServiceEmbedStatusCommand())
+
+	return cmd
+}
+
+func newServiceEmbedStartCommand() *cobra.Command {
+	var port int
+	var modelName string
+
+	cmd := &cobra.Command{
+		Use:   "start",
+		Short: "Start the embedding server",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if modelName == "" {
+				cfg, err := config.Load()
+				if err != nil {
+					return err
+				}
+				modelName = cfg.EmbeddingModel
+			}
+			path, err := resolveModelPath(modelName)
+			if err != nil {
+				return err
+			}
+
+			st, err := service.EmbedStart(path, port)
+			if err != nil {
+				return err
+			}
+
+			if jsonOutput {
+				out, _ := json.MarshalIndent(st, "", "  ")
+				fmt.Println(string(out))
+			} else {
+				fmt.Printf("Embedding server started (pid %d on :%d)\n", st.PID, st.Port)
+			}
+			return nil
+		},
+	}
+
+	cmd.Flags().IntVar(&port, "port", 8080, "port to listen on")
+	cmd.Flags().StringVar(&modelName, "model", "", "embedding model name (default: config embedding_model)")
+	return cmd
+}
+
+func newServiceEmbedStopCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "stop",
+		Short: "Stop the embedding server",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := service.EmbedStop(); err != nil {
+				return err
+			}
+			if !jsonOutput {
+				fmt.Println("Embedding server stopped")
+			}
+			return nil
+		},
+	}
+}
+
+func newServiceEmbedStatusCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "status",
+		Short: "Report the embedding server status",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			st, err := service.EmbedStatus()
+			if err != nil {
+				return err
+			}
+			if jsonOutput {
+				out, _ := json.MarshalIndent(st, "", "  ")
+				fmt.Println(string(out))
+			} else if st.Running {
+				state := "running"
+				if st.Healthy {
+					state = "healthy"
+				}
+				fmt.Printf("Embedding server: %s (pid %d on :%d)\n", state, st.PID, st.Port)
+			} else {
+				fmt.Println("Embedding server: not running")
 			}
 			return nil
 		},

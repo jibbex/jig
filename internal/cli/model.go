@@ -189,10 +189,26 @@ func newModelPullCommand() *cobra.Command {
 				return fmt.Errorf("model %q not found in registry", args[0])
 			}
 
-			// For huggingface source, construct the download URL
-			// and use huggingface-cli or curl.
-			// This is a stub — full implementation in a later phase.
-			return fmt.Errorf("pull not yet implemented — use: jig model import %s <path>", entry.Name)
+			if jsonOutput {
+				meta, err := model.Pull(entry, nil)
+				if err != nil {
+					return fmt.Errorf("pull: %w", err)
+				}
+				out, _ := json.MarshalIndent(meta, "", "  ")
+				fmt.Println(string(out))
+			} else {
+				fmt.Printf("Pulling %s...\n", entry.Name)
+				meta, err := model.Pull(entry, os.Stderr)
+				if err != nil {
+					return fmt.Errorf("pull: %w", err)
+				}
+				fmt.Printf("Pulled %s\n", entry.Name)
+				fmt.Printf("  sha256: %s\n", meta.SHA256)
+				fmt.Printf("  size:   %d bytes\n", meta.Size)
+				fmt.Printf("  path:   %s\n", entry.ResolvePath())
+			}
+
+			return nil
 		},
 	}
 

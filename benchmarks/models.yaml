@@ -1,0 +1,26 @@
+# benchmarks/models.yaml — model registry
+# Add a model here without touching Go. Logical names resolve to
+# full paths through this file.
+#
+# role: llm | embed
+# quant: quantisation label (q4_0, q4_k_m, etc.)
+# sha256: expected hash for verification (leave empty to skip)
+
+models:
+  - name: llama-3.2-1b-q4_0
+    publisher: meta-llama
+    repo: Llama-3.2-1B-Instruct
+    file: Llama-3.2-1B-Instruct-Q4_0.gguf
+    quant: q4_0
+    role: llm
+    sha256: ""
+    source: huggingface
+
+  - name: bge-small-en-v1.5-q4_k_m
+    publisher: CompendiumLabs
+    repo: bge-small-en-v1.5-gguf
+    file: bge-small-en-v1.5-q4_k_m.gguf
+    quant: q4_k_m
+    role: embed
+    sha256: ""
+    source: huggingface

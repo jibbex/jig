@@ -57,6 +57,7 @@ judges it.`,
 	root.AddCommand(newLlamaCommand())
 	root.AddCommand(newModelCommand())
 	root.AddCommand(newServiceCommand())
+	root.AddCommand(newBenchmarkCommand())
 	root.AddCommand(newVersionCommand())
 
 	return root

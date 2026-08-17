@@ -68,6 +68,9 @@ func ConfigFile() string { return filepath.Join(resolved.Config, "config.yaml") 
 // repository falls back to benchmarks/models.yaml.
 func ModelsRegistryFile() string { return filepath.Join(resolved.Config, "models.yaml") }
 
+// SuitesDir returns the benchmark suite directory for an installed jig.
+func SuitesDir() string { return filepath.Join(resolved.Config, "suites") }
+
 // LogsDir returns the log directory.
 func LogsDir() string { return filepath.Join(resolved.State, "logs") }
 

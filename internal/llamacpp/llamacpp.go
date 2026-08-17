@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jibbex/jig/internal/buildinfo"
 	"github.com/jibbex/jig/internal/config/xdgpath"
 	"github.com/jibbex/jig/internal/toolchain"
 )
@@ -18,29 +19,33 @@ import (
 // Manifest records everything about a build so that benchmark
 // fingerprints can reference it and two builds can be compared.
 type Manifest struct {
-	LlamaCppRev    string            `json:"llama_cpp_rev"`
-	LlamaCppTag    string            `json:"llama_cpp_tag"`
-	CMakeFlags     map[string]string `json:"cmake_flags"`
-	OneAPIVersion  map[string]string `json:"oneapi_version"`
-	CompilerVer    string            `json:"compiler_version"`
-	BuildTime      string            `json:"build_time"`
-	BuildHash      string            `json:"build_hash"`
-	ToolchainHash  string            `json:"toolchain_hash"`
-	OutputDir      string            `json:"output_dir"`
+	LlamaCppRev   string            `json:"llama_cpp_rev"`
+	LlamaCppTag   string            `json:"llama_cpp_tag"`
+	CMakeFlags    map[string]string `json:"cmake_flags"`
+	OneAPIVersion map[string]string `json:"oneapi_version"`
+	CompilerVer   string            `json:"compiler_version"`
+	BuildTime     string            `json:"build_time"`
+	BuildHash     string            `json:"build_hash"`
+	ToolchainHash string            `json:"toolchain_hash"`
+	OutputDir     string            `json:"output_dir"`
+	// Jig identifies the binary that wrote this manifest, so a build
+	// produced by an older jig than the one now running is visible
+	// instead of being mistaken for current output.
+	Jig buildinfo.Info `json:"jig"`
 }
 
 const manifestFile = "jig-build.json"
 
 // BuildConfig holds the parameters for a SYCL build.
 type BuildConfig struct {
-	SourceDir  string // path to llama.cpp checkout
-	BuildDir   string // output directory
-	Generator  string // cmake generator (Ninja)
-	MakeProgram string // cmake make program (ninja)
-	CCompiler  string // C compiler (icx)
-	CXXCompiler string // C++ compiler (icpx)
-	GGMLSYCL   bool   // enable SYCL
-	ExtraCMake []string // extra cmake flags
+	SourceDir   string   // path to llama.cpp checkout
+	BuildDir    string   // output directory
+	Generator   string   // cmake generator (Ninja)
+	MakeProgram string   // cmake make program (ninja)
+	CCompiler   string   // C compiler (icx)
+	CXXCompiler string   // C++ compiler (icpx)
+	GGMLSYCL    bool     // enable SYCL
+	ExtraCMake  []string // extra cmake flags
 }
 
 // DefaultBuildConfig returns the standard SYCL build configuration.
@@ -100,7 +105,10 @@ func WriteManifest(m *Manifest) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return fmt.Errorf("create manifest dir: %w", err)
 	}
-	data := manifestToJSON(m)
+	data, err := manifestToJSON(m)
+	if err != nil {
+		return err
+	}
 	return os.WriteFile(path, []byte(data), 0o644)
 }
 
@@ -160,10 +168,7 @@ func buildManifest(cfg BuildConfig, env toolchain.EnvCapture) (*Manifest, error)
 		oneapiVersions = lf.OneAPI.Packages
 	}
 
-	compilerVer := ""
-	if out, err := exec.Command("bash", "-c", "source /opt/intel/oneapi/setvars.sh --force 2>/dev/null && icpx --version 2>/dev/null | head -1").Output(); err == nil {
-		compilerVer = strings.TrimSpace(string(out))
-	}
+	compilerVer := compilerVersion()
 
 	flags := make(map[string]string)
 	flags["GGML_SYCL"] = "ON"
@@ -173,14 +178,44 @@ func buildManifest(cfg BuildConfig, env toolchain.EnvCapture) (*Manifest, error)
 	flags["CMAKE_MAKE_PROGRAM"] = cfg.MakeProgram
 
 	return &Manifest{
-		LlamaCppRev:    rev,
-		LlamaCppTag:    tag,
-		CMakeFlags:     flags,
-		OneAPIVersion:  oneapiVersions,
-		CompilerVer:    compilerVer,
-		BuildTime:      time.Now().UTC().Format(time.RFC3339),
-		OutputDir:      cfg.BuildDir,
+		LlamaCppRev:   rev,
+		LlamaCppTag:   tag,
+		CMakeFlags:    flags,
+		OneAPIVersion: oneapiVersions,
+		CompilerVer:   compilerVer,
+		BuildTime:     time.Now().UTC().Format(time.RFC3339),
+		OutputDir:     cfg.BuildDir,
+		Jig:           buildinfo.Get(),
 	}, nil
+}
+
+// compilerVersion returns the icpx version banner as a single line.
+//
+// setvars.sh prints its own multi-line banner to stdout, so its output
+// must be discarded explicitly — redirecting only stderr leaves the
+// banner in the captured text, and the `head -1` in the pipeline
+// applies to icpx alone, not to the whole command.
+func compilerVersion() string {
+	const script = "source /opt/intel/oneapi/setvars.sh --force >/dev/null 2>&1 && " +
+		"icpx --version 2>/dev/null | head -1"
+
+	out, err := exec.Command("bash", "-c", script).Output()
+	if err != nil {
+		return ""
+	}
+	return lastNonEmptyLine(string(out))
+}
+
+// lastNonEmptyLine guards the manifest against a sourced script that
+// prints despite the redirect above: the version is the final line.
+func lastNonEmptyLine(s string) string {
+	lines := strings.Split(s, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if line := strings.TrimSpace(lines[i]); line != "" {
+			return line
+		}
+	}
+	return ""
 }
 
 // submoduleRevision returns the git revision and tag of the submodule.
@@ -222,11 +257,21 @@ func AssertSYCL(buildDir string) error {
 
 // Info aggregates build status for the info command.
 type Info struct {
-	Manifest    *Manifest `json:"manifest"`
-	ManifestPath string    `json:"manifest_path"`
-	BuildDir    string    `json:"build_dir"`
-	SYCLLinked  bool      `json:"sycl_linked"`
-	ServerExists bool     `json:"server_exists"`
+	Manifest *Manifest `json:"manifest"`
+	// ManifestError is set when a manifest exists but could not be
+	// read, which is a different state from never having built and
+	// must not be reported as one.
+	ManifestError string `json:"manifest_error,omitempty"`
+	ManifestPath  string `json:"manifest_path"`
+	BuildDir      string `json:"build_dir"`
+	SYCLLinked    bool   `json:"sycl_linked"`
+	ServerExists  bool   `json:"server_exists"`
+	// Jig is the identity of the running binary.
+	Jig buildinfo.Info `json:"jig"`
+	// Stale reports that the manifest was written by a different build
+	// of jig than the one running now, so the build on disk may not
+	// reflect the current source.
+	Stale bool `json:"stale"`
 }
 
 // GatherInfo collects build information for display.
@@ -234,10 +279,15 @@ func GatherInfo() Info {
 	info := Info{
 		BuildDir:     xdgpath.Build(),
 		ManifestPath: ManifestPath(),
+		Jig:          buildinfo.Get(),
 	}
 
-	if m, err := LoadManifest(); err == nil {
+	switch m, err := LoadManifest(); {
+	case err == nil:
 		info.Manifest = m
+		info.Stale = !info.Jig.SameBuild(m.Jig)
+	case !os.IsNotExist(err):
+		info.ManifestError = err.Error()
 	}
 
 	if err := AssertSYCL(xdgpath.Build()); err == nil {

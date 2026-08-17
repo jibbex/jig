@@ -33,8 +33,11 @@ func TestParseAndMarshalRoundTrip(t *testing.T) {
 	}
 
 	// Marshal and re-parse
-	out := lf.MarshalYAML()
-	lf2, err := ParseLockfile(out)
+	out, err := MarshalLockfile(lf)
+	if err != nil {
+		t.Fatalf("MarshalLockfile: %v", err)
+	}
+	lf2, err := ParseLockfile(string(out))
 	if err != nil {
 		t.Fatalf("re-parse: %v", err)
 	}
@@ -86,22 +89,31 @@ func TestMarshalIsDeterministic(t *testing.T) {
 	lf.OneAPI.Packages["a-pkg"] = "2.0"
 	lf.OneAPI.Packages["b-pkg"] = "3.0"
 
-	out1 := lf.MarshalYAML()
-	out2 := lf.MarshalYAML()
-
-	if out1 != out2 {
-		t.Error("MarshalYAML is not deterministic")
+	out1, err := MarshalLockfile(lf)
+	if err != nil {
+		t.Fatalf("MarshalLockfile: %v", err)
+	}
+	out2, err := MarshalLockfile(lf)
+	if err != nil {
+		t.Fatalf("MarshalLockfile: %v", err)
 	}
 
-	// Check ordering: a-pkg should come before b-pkg before c-pkg
+	if string(out1) != string(out2) {
+		t.Error("MarshalLockfile is not deterministic")
+	}
+
+	// Check ordering: a-pkg should come before b-pkg before c-pkg.
+	// Versions are quoted because these test values would otherwise
+	// round-trip as YAML floats rather than strings; real oneAPI
+	// versions like 2026.1.0-235 are unambiguous and stay bare.
 	expected := `oneapi:
   repo: https://apt.repos.intel.com/oneapi
   packages:
-    a-pkg: 2.0
-    b-pkg: 3.0
-    c-pkg: 1.0
+    a-pkg: "2.0"
+    b-pkg: "3.0"
+    c-pkg: "1.0"
 `
-	if out1 != expected {
-		t.Errorf("MarshalYAML = %q, want %q", out1, expected)
+	if string(out1) != expected {
+		t.Errorf("MarshalLockfile = %q, want %q", out1, expected)
 	}
 }

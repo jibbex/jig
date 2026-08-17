@@ -63,7 +63,11 @@ func newToolchainLockCommand() *cobra.Command {
 				fmt.Println(string(out))
 			} else {
 				fmt.Printf("Wrote %s (%d packages)\n", outputPath, len(lf.OneAPI.Packages))
-				fmt.Println(lf.MarshalYAML())
+				rendered, err := toolchain.MarshalLockfile(lf)
+				if err != nil {
+					return err
+				}
+				fmt.Println(string(rendered))
 			}
 
 			return nil

@@ -4,16 +4,23 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 
+	"github.com/jibbex/jig/internal/buildinfo"
 	"github.com/jibbex/jig/internal/doctor"
 	"github.com/spf13/cobra"
 )
 
-var (
-	version    = "0.1.0-dev"
-	jsonOutput bool
-)
+var jsonOutput bool
+
+// ExitError requests a specific process exit status without printing
+// anything further. Commands that have already reported their own
+// findings — doctor, model verify — return it so that cobra's error
+// path stays intact and deferred cleanup still runs.
+type ExitError struct {
+	Code int
+}
+
+func (e *ExitError) Error() string { return fmt.Sprintf("exit status %d", e.Code) }
 
 // NewRootCommand creates the root cobra command with all subcommands.
 func NewRootCommand() *cobra.Command {
@@ -30,7 +37,17 @@ jig never calls a cloud model API. It holds no API keys and has no egress
 to model providers. Claude Code and Qwen Code call it, not the reverse.
 jig never edits consumer source code. Agents write code; jig reads it and
 judges it.`,
-		Version: version,
+		Version: buildinfo.Get().String(),
+		// Errors are reported once, by main, so cobra stays quiet.
+		SilenceErrors: true,
+		// Cobra validates flags and arguments before this hook runs,
+		// so usage is still printed for those — where it helps — but
+		// suppressed for runtime failures, where the usage block only
+		// buries the actual message.
+		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+			cmd.SilenceUsage = true
+			return nil
+		},
 	}
 
 	root.PersistentFlags().BoolVar(&jsonOutput, "json", false, "output as JSON for agent consumption")
@@ -38,6 +55,7 @@ judges it.`,
 	root.AddCommand(newDoctorCommand())
 	root.AddCommand(newToolchainCommand())
 	root.AddCommand(newLlamaCommand())
+	root.AddCommand(newModelCommand())
 	root.AddCommand(newVersionCommand())
 
 	return root
@@ -65,7 +83,7 @@ output suitable for agent consumption.`,
 			}
 
 			if report.Summary.Fail > 0 {
-				os.Exit(1)
+				return &ExitError{Code: 1}
 			}
 			return nil
 		},
@@ -76,12 +94,22 @@ func newVersionCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "version",
 		Short: "Print jig version",
-		Run: func(cmd *cobra.Command, args []string) {
+		RunE: func(cmd *cobra.Command, args []string) error {
+			info := buildinfo.Get()
+
 			if jsonOutput {
-				fmt.Printf(`{"version":%q,"platform":%q}`+"\n", version, doctor.Platform())
+				out, err := json.MarshalIndent(struct {
+					buildinfo.Info
+					Platform string `json:"platform"`
+				}{info, doctor.Platform()}, "", "  ")
+				if err != nil {
+					return err
+				}
+				fmt.Println(string(out))
 			} else {
-				fmt.Printf("jig %s (%s)\n", version, doctor.Platform())
+				fmt.Printf("jig %s (%s)\n", info, doctor.Platform())
 			}
+			return nil
 		},
 	}
 }

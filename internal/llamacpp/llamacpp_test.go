@@ -1,6 +1,8 @@
 package llamacpp
 
 import (
+	"encoding/json"
+	"maps"
 	"testing"
 )
 
@@ -90,6 +92,32 @@ func TestCMakeArgsExtraFlags(t *testing.T) {
 	}
 }
 
+// setvars.sh prints a multi-line banner; only the compiler version
+// itself belongs in the manifest.
+func TestLastNonEmptyLine(t *testing.T) {
+	banner := `:: initializing oneAPI environment ...
+   args: Using "$@" for setvars.sh arguments: --force
+:: compiler -- latest
+:: oneAPI environment initialized ::
+
+Intel(R) oneAPI DPC++/C++ Compiler 2026.1.0 (2026.1.0.20260617)
+`
+	want := "Intel(R) oneAPI DPC++/C++ Compiler 2026.1.0 (2026.1.0.20260617)"
+	if got := lastNonEmptyLine(banner); got != want {
+		t.Errorf("lastNonEmptyLine = %q, want %q", got, want)
+	}
+
+	if got := lastNonEmptyLine(""); got != "" {
+		t.Errorf("lastNonEmptyLine(empty) = %q, want empty", got)
+	}
+	if got := lastNonEmptyLine("  \n\n  \n"); got != "" {
+		t.Errorf("lastNonEmptyLine(blank) = %q, want empty", got)
+	}
+	if got := lastNonEmptyLine("only line"); got != "only line" {
+		t.Errorf("lastNonEmptyLine = %q, want %q", got, "only line")
+	}
+}
+
 func TestManifestRoundTrip(t *testing.T) {
 	original := &Manifest{
 		LlamaCppRev:   "abc123def",
@@ -101,7 +129,10 @@ func TestManifestRoundTrip(t *testing.T) {
 		OutputDir:     "/home/user/.local/share/jig/build/llama.cpp-sycl",
 	}
 
-	jsonStr := manifestToJSON(original)
+	jsonStr, err := manifestToJSON(original)
+	if err != nil {
+		t.Fatalf("manifestToJSON: %v", err)
+	}
 	parsed, err := parseManifestJSON(jsonStr)
 	if err != nil {
 		t.Fatalf("parseManifestJSON: %v", err)
@@ -122,6 +153,48 @@ func TestManifestRoundTrip(t *testing.T) {
 	if parsed.OutputDir != original.OutputDir {
 		t.Errorf("output = %q, want %q", parsed.OutputDir, original.OutputDir)
 	}
+
+	if !maps.Equal(parsed.CMakeFlags, original.CMakeFlags) {
+		t.Errorf("cmake_flags = %v, want %v", parsed.CMakeFlags, original.CMakeFlags)
+	}
+	if !maps.Equal(parsed.OneAPIVersion, original.OneAPIVersion) {
+		t.Errorf("oneapi_version = %v, want %v", parsed.OneAPIVersion, original.OneAPIVersion)
+	}
+}
+
+// Manifest fields carry filesystem paths and compiler banners, which
+// may contain quotes or backslashes. Those must survive a round trip
+// rather than truncating the value or corrupting the document.
+func TestManifestRoundTripEscaping(t *testing.T) {
+	original := &Manifest{
+		LlamaCppTag:   `tag "quoted"`,
+		CompilerVer:   `icpx (Intel) "2026.1.0" \ build`,
+		OutputDir:     `/home/user/dir with "quotes"/and\backslash`,
+		CMakeFlags:    map[string]string{`FLAG"X`: `va\lue"`},
+		OneAPIVersion: map[string]string{},
+	}
+
+	jsonStr, err := manifestToJSON(original)
+	if err != nil {
+		t.Fatalf("manifestToJSON: %v", err)
+	}
+	if !json.Valid([]byte(jsonStr)) {
+		t.Fatalf("manifestToJSON produced invalid JSON:\n%s", jsonStr)
+	}
+
+	parsed, err := parseManifestJSON(jsonStr)
+	if err != nil {
+		t.Fatalf("parseManifestJSON: %v", err)
+	}
+	if parsed.CompilerVer != original.CompilerVer {
+		t.Errorf("compiler = %q, want %q", parsed.CompilerVer, original.CompilerVer)
+	}
+	if parsed.OutputDir != original.OutputDir {
+		t.Errorf("output = %q, want %q", parsed.OutputDir, original.OutputDir)
+	}
+	if !maps.Equal(parsed.CMakeFlags, original.CMakeFlags) {
+		t.Errorf("cmake_flags = %v, want %v", parsed.CMakeFlags, original.CMakeFlags)
+	}
 }
 
 func TestManifestToJSONValid(t *testing.T) {
@@ -135,12 +208,11 @@ func TestManifestToJSONValid(t *testing.T) {
 		OutputDir:     "/build",
 	}
 
-	jsonStr := manifestToJSON(m)
-
-	if jsonStr == "" {
-		t.Fatal("manifestToJSON returned empty string")
+	jsonStr, err := manifestToJSON(m)
+	if err != nil {
+		t.Fatalf("manifestToJSON: %v", err)
 	}
-	if jsonStr[0] != '{' {
-		t.Errorf("JSON should start with {, got %c", jsonStr[0])
+	if !json.Valid([]byte(jsonStr)) {
+		t.Errorf("manifestToJSON produced invalid JSON:\n%s", jsonStr)
 	}
 }

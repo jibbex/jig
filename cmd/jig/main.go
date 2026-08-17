@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 
@@ -11,8 +12,18 @@ import (
 
 func main() {
 	root := cli.NewRootCommand()
-	if err := root.Execute(); err != nil {
-		fmt.Fprintf(os.Stderr, "jig: %v\n", err)
-		os.Exit(1)
+	err := root.Execute()
+	if err == nil {
+		return
 	}
+
+	// A command that already reported its own findings asks for an
+	// exit status and nothing more.
+	var exitErr *cli.ExitError
+	if errors.As(err, &exitErr) {
+		os.Exit(exitErr.Code)
+	}
+
+	fmt.Fprintf(os.Stderr, "jig: %v\n", err)
+	os.Exit(1)
 }

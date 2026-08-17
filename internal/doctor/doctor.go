@@ -34,7 +34,7 @@ type Check struct {
 
 // Report is the full diagnostic report.
 type Report struct {
-	Checks []Check `json:"checks"`
+	Checks  []Check `json:"checks"`
 	Summary struct {
 		OK   int `json:"ok"`
 		Warn int `json:"warn"`
@@ -403,8 +403,8 @@ func checkLlamaCppBuild() Check {
 			Status:  StatusOK,
 			Message: "SYCL build manifest found",
 			Detail: map[string]string{
-				"build_dir":  buildDir,
-				"manifest":   manifest,
+				"build_dir": buildDir,
+				"manifest":  manifest,
 			},
 		}
 	}
@@ -418,9 +418,9 @@ func checkLlamaCppBuild() Check {
 			Status:  StatusWarn,
 			Message: "Old SYCL build exists at ~/.local-ai/build — not yet migrated to XDG path",
 			Detail: map[string]string{
-				"old_build":   oldBuild,
-				"jig_build":    buildDir,
-				"old_server":  oldServer,
+				"old_build":  oldBuild,
+				"jig_build":  buildDir,
+				"old_server": oldServer,
 			},
 		}
 	}
@@ -505,8 +505,8 @@ func checkModelStore() Check {
 		Status:  status,
 		Message: msg,
 		Detail: map[string]string{
-			"path":   modelsDir,
-			"count":  fmt.Sprintf("%d", count),
+			"path":  modelsDir,
+			"count": fmt.Sprintf("%d", count),
 		},
 	}
 }
@@ -532,9 +532,9 @@ func checkOldDataRoot() Check {
 		Status:  StatusWarn,
 		Message: fmt.Sprintf("Stale ~/.local-ai directory exists (%d entries, %s) — migrate to XDG path", len(entries), formatSize(size)),
 		Detail: map[string]string{
-			"path":     oldRoot,
-			"entries":  fmt.Sprintf("%d", len(entries)),
-			"size":     formatSize(size),
+			"path":    oldRoot,
+			"entries": fmt.Sprintf("%d", len(entries)),
+			"size":    formatSize(size),
 		},
 	}
 }

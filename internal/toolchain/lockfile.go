@@ -8,9 +8,13 @@
 package toolchain
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
-	"sort"
+	"io"
 	"strings"
+
+	yaml "go.yaml.in/yaml/v3"
 )
 
 // Lockfile is the parsed representation of toolchain.lock.
@@ -26,6 +30,11 @@ type OneAPILock struct {
 
 const defaultRepo = "https://apt.repos.intel.com/oneapi"
 
+// yamlIndent matches the indentation of the committed toolchain.lock.
+// yaml.v3 defaults to four spaces; leaving it unset would rewrite the
+// whole file on the next lock.
+const yamlIndent = 2
+
 // NewLockfile returns an empty lockfile with the default repo.
 func NewLockfile() Lockfile {
 	return Lockfile{
@@ -36,80 +45,39 @@ func NewLockfile() Lockfile {
 	}
 }
 
-// MarshalYAML emits the lockfile as YAML. Sorted for determinism.
-func (l Lockfile) MarshalYAML() string {
-	var b strings.Builder
-	b.WriteString("oneapi:\n")
-	b.WriteString("  repo: ")
-	b.WriteString(l.OneAPI.Repo)
-	b.WriteString("\n")
-	b.WriteString("  packages:\n")
+// MarshalLockfile emits the lockfile as YAML. Map keys are sorted and
+// the indent is pinned to two spaces, so a committed lockfile does not
+// churn between runs or on a library upgrade.
+func MarshalLockfile(l Lockfile) ([]byte, error) {
+	var buf bytes.Buffer
 
-	keys := make([]string, 0, len(l.OneAPI.Packages))
-	for k := range l.OneAPI.Packages {
-		keys = append(keys, k)
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(yamlIndent)
+	if err := enc.Encode(l); err != nil {
+		return nil, fmt.Errorf("marshal lockfile: %w", err)
 	}
-	sort.Strings(keys)
+	if err := enc.Close(); err != nil {
+		return nil, fmt.Errorf("marshal lockfile: %w", err)
+	}
 
-	for _, k := range keys {
-		b.WriteString("    ")
-		b.WriteString(k)
-		b.WriteString(": ")
-		b.WriteString(l.OneAPI.Packages[k])
-		b.WriteString("\n")
-	}
-	return b.String()
+	return buf.Bytes(), nil
 }
 
-// ParseLockfile parses YAML lockfile content into a Lockfile.
+// ParseLockfile parses YAML lockfile content into a Lockfile. Unknown
+// and duplicate keys are rejected so a malformed lockfile fails loudly
+// rather than silently pinning fewer packages than it appears to.
 func ParseLockfile(data string) (Lockfile, error) {
 	lf := NewLockfile()
 
-	lines := strings.Split(data, "\n")
-	inPackages := false
+	dec := yaml.NewDecoder(strings.NewReader(data))
+	dec.KnownFields(true)
 
-	for _, line := range lines {
-		trimmed := strings.TrimRight(line, "\r")
-
-		// strip comments
-		if idx := strings.Index(trimmed, "#"); idx >= 0 {
-			trimmed = trimmed[:idx]
-		}
-
-		if strings.TrimSpace(trimmed) == "" {
-			continue
-		}
-
-		// Detect section by indentation
-		indent := len(trimmed) - len(strings.TrimLeft(trimmed, " "))
-		trimmed = strings.TrimSpace(trimmed)
-
-		if indent == 0 && trimmed == "oneapi:" {
-			inPackages = false
-			continue
-		}
-
-		if indent == 2 {
-			if strings.HasPrefix(trimmed, "repo:") {
-				lf.OneAPI.Repo = strings.TrimSpace(strings.TrimPrefix(trimmed, "repo:"))
-				inPackages = false
-			} else if trimmed == "packages:" {
-				inPackages = true
-			}
-			continue
-		}
-
-		if indent == 4 && inPackages {
-			colon := strings.Index(trimmed, ":")
-			if colon < 0 {
-				continue
-			}
-			pkg := strings.TrimSpace(trimmed[:colon])
-			ver := strings.TrimSpace(trimmed[colon+1:])
-			if pkg != "" && ver != "" {
-				lf.OneAPI.Packages[pkg] = ver
-			}
-		}
+	// An empty lockfile is valid: nothing is pinned yet.
+	if err := dec.Decode(&lf); err != nil && !errors.Is(err, io.EOF) {
+		return Lockfile{}, fmt.Errorf("parse lockfile: %w", err)
+	}
+	if lf.OneAPI.Packages == nil {
+		lf.OneAPI.Packages = make(map[string]string)
 	}
 
 	return lf, nil
@@ -117,10 +85,10 @@ func ParseLockfile(data string) (Lockfile, error) {
 
 // PackageDiff represents the result of comparing installed vs locked packages.
 type PackageDiff struct {
-	Matched  []PackageMatch `json:"matched"`
-	Missing  []PackageEntry `json:"missing"`
-	Drifted  []PackageDrift `json:"drifted"`
-	Extra    []PackageEntry `json:"extra"`
+	Matched []PackageMatch `json:"matched"`
+	Missing []PackageEntry `json:"missing"`
+	Drifted []PackageDrift `json:"drifted"`
+	Extra   []PackageEntry `json:"extra"`
 }
 
 // PackageMatch is a package that is installed and matches the lock.
@@ -137,9 +105,9 @@ type PackageEntry struct {
 
 // PackageDrift is a package where installed and locked versions differ.
 type PackageDrift struct {
-	Name       string `json:"name"`
-	Locked     string `json:"locked"`
-	Installed  string `json:"installed"`
+	Name      string `json:"name"`
+	Locked    string `json:"locked"`
+	Installed string `json:"installed"`
 }
 
 // OK returns true if there is no drift and no missing packages.

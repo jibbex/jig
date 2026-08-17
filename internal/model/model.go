@@ -4,15 +4,19 @@
 package model
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/jibbex/jig/internal/config/xdgpath"
+	yaml "go.yaml.in/yaml/v3"
 )
 
 // Role is the model's purpose: llm or embed.
@@ -42,13 +46,13 @@ type Registry struct {
 
 // ModelMeta is the sidecar metadata written next to each model file.
 type ModelMeta struct {
-	Name      string `json:"name"`
-	Publisher string `json:"publisher"`
-	Repo      string `json:"repo"`
-	File      string `json:"file"`
-	SHA256    string `json:"sha256"`
-	Size      int64  `json:"size"`
-	Source    string `json:"source"`
+	Name       string `json:"name"`
+	Publisher  string `json:"publisher"`
+	Repo       string `json:"repo"`
+	File       string `json:"file"`
+	SHA256     string `json:"sha256"`
+	Size       int64  `json:"size"`
+	Source     string `json:"source"`
 	ImportedAt string `json:"imported_at"`
 }
 
@@ -68,79 +72,28 @@ func (e Entry) Exists() bool {
 	return err == nil
 }
 
-// LoadRegistry reads benchmarks/models.yaml from the given path.
+// LoadRegistry reads the model registry from the given path.
 func LoadRegistry(path string) (Registry, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return Registry{}, fmt.Errorf("read models.yaml: %w", err)
+		return Registry{}, fmt.Errorf("read %s: %w", path, err)
 	}
 	return ParseRegistry(string(data))
 }
 
-// ParseRegistry parses YAML registry content.
+// ParseRegistry parses YAML registry content. Unknown and duplicate
+// keys are rejected: a misspelled field would otherwise leave the
+// corresponding entry silently empty.
 func ParseRegistry(data string) (Registry, error) {
 	var reg Registry
-	lines := strings.Split(data, "\n")
-	inModels := false
 
-	for _, line := range lines {
-		// strip comments
-		if idx := strings.Index(line, "#"); idx >= 0 {
-			line = line[:idx]
-		}
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
+	dec := yaml.NewDecoder(strings.NewReader(data))
+	dec.KnownFields(true)
 
-		if line == "models:" {
-			inModels = true
-			continue
-		}
-
-		if !inModels {
-			continue
-		}
-
-		// Each entry starts with "- name:"
-		if strings.HasPrefix(line, "- name:") {
-			entry := Entry{}
-			entry.Name = strings.TrimSpace(strings.TrimPrefix(line, "- name:"))
-			reg.Entries = append(reg.Entries, entry)
-			continue
-		}
-
-		// Subsequent fields for the last entry
-		if len(reg.Entries) == 0 {
-			continue
-		}
-		entry := &reg.Entries[len(reg.Entries)-1]
-
-		for _, field := range []string{"publisher:", "repo:", "file:", "quant:", "role:", "sha256:", "source:"} {
-			if strings.HasPrefix(line, field) {
-				val := strings.TrimSpace(strings.TrimPrefix(line, field))
-				val = trimQuotes(val)
-				switch field {
-				case "publisher:":
-					entry.Publisher = val
-				case "repo:":
-					entry.Repo = val
-				case "file:":
-					entry.File = val
-				case "quant:":
-					entry.Quant = val
-				case "role:":
-					entry.Role = Role(val)
-				case "sha256:":
-					entry.SHA256 = val
-				case "source:":
-					entry.Source = val
-				}
-				break
-			}
-		}
+	// An empty registry is valid: no models are declared yet.
+	if err := dec.Decode(&reg); err != nil && !errors.Is(err, io.EOF) {
+		return Registry{}, fmt.Errorf("parse registry: %w", err)
 	}
-
 	return reg, nil
 }
 
@@ -165,37 +118,22 @@ func (r Registry) LookupByRole(role Role) []Entry {
 	return result
 }
 
-// MarshalYAML emits the registry as YAML.
-func (r Registry) MarshalYAML() string {
-	var b strings.Builder
-	b.WriteString("models:\n")
-	for _, e := range r.Entries {
-		b.WriteString("  - name: ")
-		b.WriteString(e.Name)
-		b.WriteString("\n")
-		b.WriteString("    publisher: ")
-		b.WriteString(e.Publisher)
-		b.WriteString("\n")
-		b.WriteString("    repo: ")
-		b.WriteString(e.Repo)
-		b.WriteString("\n")
-		b.WriteString("    file: ")
-		b.WriteString(e.File)
-		b.WriteString("\n")
-		b.WriteString("    quant: ")
-		b.WriteString(e.Quant)
-		b.WriteString("\n")
-		b.WriteString("    role: ")
-		b.WriteString(string(e.Role))
-		b.WriteString("\n")
-		b.WriteString("    sha256: ")
-		b.WriteString(e.SHA256)
-		b.WriteString("\n")
-		b.WriteString("    source: ")
-		b.WriteString(e.Source)
-		b.WriteString("\n")
+// MarshalRegistry emits the registry as YAML. The indent is pinned to
+// two spaces to match the committed benchmarks/models.yaml; yaml.v3
+// would otherwise default to four and rewrite the whole file.
+func MarshalRegistry(r Registry) ([]byte, error) {
+	var buf bytes.Buffer
+
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	if err := enc.Encode(r); err != nil {
+		return nil, fmt.Errorf("marshal registry: %w", err)
 	}
-	return b.String()
+	if err := enc.Close(); err != nil {
+		return nil, fmt.Errorf("marshal registry: %w", err)
+	}
+
+	return buf.Bytes(), nil
 }
 
 // HashFile computes the SHA-256 of a file.
@@ -213,9 +151,18 @@ func HashFile(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
+// ErrHashMismatch reports a file whose contents do not match the hash
+// the registry declares for that model.
+var ErrHashMismatch = errors.New("sha256 mismatch")
+
 // Import adopts a pre-existing file by hashing it in place and
 // registering it. This avoids re-downloading ~1 GB when a model
 // is already on disk.
+//
+// When the registry declares a sha256 for the entry, a source file
+// that does not match it is rejected rather than adopted: an import
+// that recorded whatever it found would make the later Verify
+// tautological.
 func Import(entry Entry, sourcePath string) (*ModelMeta, error) {
 	// Resolve symlinks — HF cache uses snapshots/ symlinks pointing to blobs/
 	resolved, err := filepath.EvalSymlinks(sourcePath)
@@ -235,10 +182,27 @@ func Import(entry Entry, sourcePath string) (*ModelMeta, error) {
 		return nil, fmt.Errorf("hash source: %w", err)
 	}
 
-	// Link or copy
+	if entry.SHA256 != "" && entry.SHA256 != hash {
+		return nil, fmt.Errorf("%w: %s declares %s, %s hashes to %s",
+			ErrHashMismatch, entry.Name, entry.SHA256, sourcePath, hash)
+	}
+
+	// Link or copy. Either path reproduces the source bytes exactly,
+	// so the hash above still describes dst afterwards.
 	if sourcePath != dst {
 		if _, err := os.Stat(dst); err == nil {
-			// already exists, skip copy
+			// Something is already installed at dst. It is only the
+			// same model if it hashes the same; adopting the source's
+			// hash for a different file would produce a sidecar that
+			// describes bytes that are not there.
+			dstHash, err := HashFile(dst)
+			if err != nil {
+				return nil, fmt.Errorf("hash existing model: %w", err)
+			}
+			if dstHash != hash {
+				return nil, fmt.Errorf("%w: %s already holds a different file (%s); remove it first with: jig model rm %s",
+					ErrHashMismatch, dst, dstHash, entry.Name)
+			}
 		} else {
 			// Try hard link first, fall back to copy
 			if err := os.Link(sourcePath, dst); err != nil {
@@ -262,12 +226,10 @@ func Import(entry Entry, sourcePath string) (*ModelMeta, error) {
 		SHA256:     hash,
 		Size:       info.Size(),
 		Source:     "import",
-		ImportedAt: filepath.Base(sourcePath),
+		ImportedAt: time.Now().UTC().Format(time.RFC3339),
 	}
 
-	metaPath := entry.MetaPath()
-	metaData := metaToJSON(meta)
-	if err := os.WriteFile(metaPath, []byte(metaData), 0o644); err != nil {
+	if err := writeMeta(entry.MetaPath(), meta); err != nil {
 		return nil, fmt.Errorf("write meta: %w", err)
 	}
 
@@ -330,11 +292,4 @@ func copyFile(src, dst string) error {
 
 	_, err = io.Copy(dstF, srcF)
 	return err
-}
-
-func trimQuotes(s string) string {
-	if len(s) >= 2 && ((s[0] == '"' && s[len(s)-1] == '"') || (s[0] == '\'' && s[len(s)-1] == '\'')) {
-		return s[1 : len(s)-1]
-	}
-	return s
 }

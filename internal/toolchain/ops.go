@@ -26,8 +26,11 @@ func LockfilePath() string {
 
 // WriteLockfile writes the lockfile to the given path.
 func WriteLockfile(path string, lf Lockfile) error {
-	content := lf.MarshalYAML()
-	return os.WriteFile(path, []byte(content), 0o644)
+	content, err := MarshalLockfile(lf)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, content, 0o644)
 }
 
 // ReadLockfile reads and parses a lockfile from the given path.

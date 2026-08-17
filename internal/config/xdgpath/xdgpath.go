@@ -63,6 +63,11 @@ func ProjectsFile() string { return filepath.Join(resolved.Data, "projects.json"
 // ConfigFile returns the main config file path.
 func ConfigFile() string { return filepath.Join(resolved.Config, "config.yaml") }
 
+// ModelsRegistryFile returns the installed model registry path. An
+// installed jig reads the registry from here; a jig run inside the
+// repository falls back to benchmarks/models.yaml.
+func ModelsRegistryFile() string { return filepath.Join(resolved.Config, "models.yaml") }
+
 // LogsDir returns the log directory.
 func LogsDir() string { return filepath.Join(resolved.State, "logs") }
 

@@ -99,7 +99,7 @@ func TestDetectSkew(t *testing.T) {
 	// No skew
 	versions := map[string]string{
 		"intel-oneapi-compiler-dpcpp-cpp": "2026.1.0-235",
-		"intel-oneapi-mkl-devel":         "2026.1.0-236",
+		"intel-oneapi-mkl-devel":          "2026.1.0-236",
 	}
 	if skew := detectSkew(versions); skew != "" {
 		t.Errorf("detectSkew returned %q for consistent versions", skew)
@@ -108,7 +108,7 @@ func TestDetectSkew(t *testing.T) {
 	// Skew present
 	versions = map[string]string{
 		"intel-oneapi-compiler-dpcpp-cpp": "2026.1.0-235",
-		"intel-oneapi-tbb-devel":         "2023.1.0-151",
+		"intel-oneapi-tbb-devel":          "2023.1.0-151",
 	}
 	if skew := detectSkew(versions); skew == "" {
 		t.Error("detectSkew did not detect skew")

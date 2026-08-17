@@ -79,7 +79,7 @@ func TestDiffExtra(t *testing.T) {
 	lf.OneAPI.Packages["pkg-a"] = "1.0"
 
 	installed := map[string]string{
-		"pkg-a": "1.0",
+		"pkg-a":     "1.0",
 		"pkg-extra": "9.9",
 	}
 
@@ -104,8 +104,8 @@ func TestDiffSummary(t *testing.T) {
 	lf.OneAPI.Packages["pkg-c"] = "3.0"
 
 	installed := map[string]string{
-		"pkg-a": "1.0",    // matched
-		"pkg-b": "2.5",    // drifted
+		"pkg-a": "1.0", // matched
+		"pkg-b": "2.5", // drifted
 		// pkg-c: missing
 		"pkg-extra": "9.9", // extra
 	}

@@ -4,10 +4,14 @@
 package config
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/jibbex/jig/internal/config/xdgpath"
+	yaml "go.yaml.in/yaml/v3"
 )
 
 // Config holds the resolved configuration.
@@ -33,127 +37,33 @@ func Default() Config {
 
 // Load reads the config file. If it does not exist, defaults are returned.
 func Load() (Config, error) {
-	cfg := Default()
-
 	path := xdgpath.ConfigFile()
+
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return cfg, nil
+			return Default(), nil
 		}
-		return cfg, fmt.Errorf("read config %s: %w", path, err)
+		return Default(), fmt.Errorf("read config %s: %w", path, err)
 	}
 
-	// Minimal YAML parsing — the config is a handful of key:value lines.
-	// Avoid pulling in a YAML dependency for this.
-	overrides := parseSimpleYAML(string(data))
-	if v, ok := overrides["embedding_model"]; ok {
-		cfg.EmbeddingModel = v
-	}
-	if v, ok := overrides["pipeline_version"]; ok {
-		if n, err := parseInt(v); err == nil {
-			cfg.PipelineVersion = n
-		}
-	}
-	if v, ok := overrides["default_project"]; ok {
-		cfg.DefaultProject = v
+	return Parse(data, path)
+}
+
+// Parse decodes configuration over the defaults: keys absent from the
+// document keep their default value. Unknown and duplicate keys are
+// rejected rather than ignored, so a typo surfaces as an error instead
+// of silently leaving a setting at its default.
+func Parse(data []byte, path string) (Config, error) {
+	cfg := Default()
+
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+
+	// An empty document is not an error; it just selects the defaults.
+	if err := dec.Decode(&cfg); err != nil && !errors.Is(err, io.EOF) {
+		return Default(), fmt.Errorf("parse config %s: %w", path, err)
 	}
 
 	return cfg, nil
-}
-
-func parseSimpleYAML(s string) map[string]string {
-	m := make(map[string]string)
-	lineNum := 0
-	for _, line := range splitLines(s) {
-		lineNum++
-		// strip comments
-		for i, c := range line {
-			if c == '#' {
-				line = line[:i]
-				break
-			}
-		}
-		line = trimSpace(line)
-		if line == "" {
-			continue
-		}
-		idx := indexOf(line, ':')
-		if idx < 0 {
-			continue
-		}
-		key := trimSpace(line[:idx])
-		val := trimSpace(line[idx+1:])
-		// strip quotes
-		val = trimQuotes(val)
-		if key != "" {
-			m[key] = val
-		}
-	}
-	return m
-}
-
-func parseInt(s string) (int, error) {
-	n := 0
-	negative := false
-	i := 0
-	if i < len(s) && (s[i] == '-' || s[i] == '+') {
-		negative = s[i] == '-'
-		i++
-	}
-	if i >= len(s) {
-		return 0, fmt.Errorf("empty")
-	}
-	for ; i < len(s); i++ {
-		if s[i] < '0' || s[i] > '9' {
-			return 0, fmt.Errorf("not a number")
-		}
-		n = n*10 + int(s[i]-'0')
-	}
-	if negative {
-		n = -n
-	}
-	return n, nil
-}
-
-func splitLines(s string) []string {
-	var lines []string
-	start := 0
-	for i, c := range s {
-		if c == '\n' {
-			lines = append(lines, s[start:i])
-			start = i + 1
-		}
-	}
-	if start < len(s) {
-		lines = append(lines, s[start:])
-	}
-	return lines
-}
-
-func trimSpace(s string) string {
-	start, end := 0, len(s)
-	for start < end && (s[start] == ' ' || s[start] == '\t' || s[start] == '\r') {
-		start++
-	}
-	for end > start && (s[end-1] == ' ' || s[end-1] == '\t' || s[end-1] == '\r') {
-		end--
-	}
-	return s[start:end]
-}
-
-func trimQuotes(s string) string {
-	if len(s) >= 2 && ((s[0] == '"' && s[len(s)-1] == '"') || (s[0] == '\'' && s[len(s)-1] == '\'')) {
-		return s[1 : len(s)-1]
-	}
-	return s
-}
-
-func indexOf(s string, c byte) int {
-	for i := 0; i < len(s); i++ {
-		if s[i] == c {
-			return i
-		}
-	}
-	return -1
 }

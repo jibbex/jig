@@ -37,6 +37,7 @@ judges it.`,
 
 	root.AddCommand(newDoctorCommand())
 	root.AddCommand(newToolchainCommand())
+	root.AddCommand(newLlamaCommand())
 	root.AddCommand(newVersionCommand())
 
 	return root

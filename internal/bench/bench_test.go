@@ -87,13 +87,17 @@ func TestGPUFromDevices(t *testing.T) {
 	}
 }
 
-func TestRegistryDefault(t *testing.T) {
-	r := DefaultRegistry()
+func TestRegistry(t *testing.T) {
+	r := NewRegistry()
+	if _, ok := r.Runner(KindSystem); ok {
+		t.Error("empty registry should have no runners")
+	}
+	r.Register(KindSystem, SystemRunner{})
 	if _, ok := r.Runner(KindSystem); !ok {
-		t.Error("default registry missing system runner")
+		t.Error("runner not found after Register")
 	}
 	if _, ok := r.Runner(KindLLM); ok {
-		t.Error("llm runner should not be registered yet")
+		t.Error("unregistered kind should be absent")
 	}
 }
 

@@ -64,13 +64,6 @@ func NewRegistry() *Registry {
 	return &Registry{runners: make(map[Kind]Runner)}
 }
 
-// DefaultRegistry registers the runners for every implemented kind.
-func DefaultRegistry() *Registry {
-	r := NewRegistry()
-	r.Register(KindSystem, SystemRunner{})
-	return r
-}
-
 // Register associates a runner with a kind.
 func (r *Registry) Register(k Kind, rn Runner) {
 	r.runners[k] = rn

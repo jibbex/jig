@@ -1,0 +1,10 @@
+name: llm-1b
+kind: llm
+summary: Generative LLM throughput via llama-bench on llama-3.2-1b Q4_0
+params:
+  models: [llama-3.2-1b-q4_0]
+  n_prompt: 512
+  n_gen: 128
+  batch_size: 2048
+  n_gpu_layers: 99
+  repetitions: 5

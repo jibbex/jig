@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/jibbex/jig/internal/config"
 	"github.com/jibbex/jig/internal/embed"
@@ -28,6 +29,7 @@ provenance, so an agent can trace a fact to its source.`,
 	cmd.AddCommand(
 		newIndexAddCommand(&embedURL, &qdrantURL),
 		newIndexQueryCommand(&embedURL, &qdrantURL),
+		newIndexPackCommand(&embedURL, &qdrantURL),
 		newIndexStatusCommand(&qdrantURL),
 		newIndexDeleteCommand(&qdrantURL),
 	)
@@ -157,5 +159,54 @@ func newIndexDeleteCommand(qdrantURL *string) *cobra.Command {
 			}
 			return nil
 		},
+	}
+}
+
+func newIndexPackCommand(embedURL, qdrantURL *string) *cobra.Command {
+	var limit int
+
+	cmd := &cobra.Command{
+		Use:   "pack <project> <task>",
+		Short: "Build a provenance-carrying context pack",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, err := config.Load()
+			if err != nil {
+				return err
+			}
+
+			r := &index.Retriever{
+				Embed:    embed.New(*embedURL),
+				Qdrant:   qdrant.New(*qdrantURL),
+				Pipeline: cfg.PipelineVersion,
+			}
+			pack, err := index.Pack(r, args[0], args[1], limit)
+			if err != nil {
+				return err
+			}
+
+			if jsonOutput {
+				out, _ := json.MarshalIndent(pack, "", "  ")
+				fmt.Println(string(out))
+			} else {
+				printPack(pack)
+			}
+			return nil
+		},
+	}
+
+	cmd.Flags().IntVarP(&limit, "limit", "k", 8, "number of chunks to retrieve")
+	return cmd
+}
+
+func printPack(pack *index.ContextPack) {
+	fmt.Printf("context pack for %q (%d chunks)\n", pack.Task, len(pack.Retrieval))
+	for _, r := range pack.Retrieval {
+		fmt.Printf("\n[%.3f] %s [%s]\n", r.Score, r.Payload.Path, r.Payload.DocType)
+		text := strings.TrimSpace(r.Payload.Text)
+		if len(text) > 200 {
+			text = text[:200] + "..."
+		}
+		fmt.Printf("  %s\n", text)
 	}
 }

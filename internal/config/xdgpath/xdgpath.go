@@ -71,6 +71,9 @@ func ModelsRegistryFile() string { return filepath.Join(resolved.Config, "models
 // SuitesDir returns the benchmark suite directory for an installed jig.
 func SuitesDir() string { return filepath.Join(resolved.Config, "suites") }
 
+// PromptsDir returns the prompt template directory for an installed jig.
+func PromptsDir() string { return filepath.Join(resolved.Config, "prompts") }
+
 // LogsDir returns the log directory.
 func LogsDir() string { return filepath.Join(resolved.State, "logs") }
 

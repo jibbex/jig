@@ -60,6 +60,7 @@ judges it.`,
 	root.AddCommand(newBenchmarkCommand())
 	root.AddCommand(newIndexCommand())
 	root.AddCommand(newProjectCommand())
+	root.AddCommand(newPromptCommand())
 	root.AddCommand(newVersionCommand())
 
 	return root

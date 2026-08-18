@@ -19,6 +19,31 @@ func TestDocTypeFromPath(t *testing.T) {
 	}
 }
 
+func TestIsIndexableFile(t *testing.T) {
+	cases := map[string]bool{
+		"README.md":             true,
+		"src/main.go":           true,
+		"docs/specs/compute.md": true,
+		"dist/assets/app.js":    true, // text, but the dist dir is skipped by collectFiles
+		"logo.png":              false,
+		"report.docx":           false,
+		"font.woff2":            false,
+		"pglite.wasm":           false,
+		"archive.zip":           false,
+		"bun.lock":              false,
+		"package-lock.json":     false,
+		"Cargo.lock":            false,
+		"go.sum":                false,
+		"IMAGE.JPG":             false, // extension match is case-insensitive
+		"no-extension":          true,
+	}
+	for path, want := range cases {
+		if got := isIndexableFile(path); got != want {
+			t.Errorf("isIndexableFile(%q) = %v, want %v", path, got, want)
+		}
+	}
+}
+
 func TestPointID(t *testing.T) {
 	if pointID("a") != pointID("a") {
 		t.Error("pointID is not deterministic")

@@ -4,6 +4,7 @@
 package index
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -89,6 +90,9 @@ func (ix *Indexer) Index(project string, paths []string) (*IndexStats, error) {
 		data, err := os.ReadFile(f)
 		if err != nil {
 			continue // skip unreadable files rather than fail the whole run
+		}
+		if bytes.IndexByte(data, 0) >= 0 {
+			continue // binary content: no text to embed
 		}
 		text := string(data)
 		if strings.TrimSpace(text) == "" {
@@ -226,8 +230,8 @@ func Status(q *qdrant.Client, project string, pipeline int) (uint64, error) {
 	return q.Count(collectionName(project, pipeline))
 }
 
-// collectFiles flattens a list of paths into regular files, skipping
-// VCS and dependency directories.
+// collectFiles flattens a list of paths into text files, skipping
+// VCS, dependency, and build-output directories and binary files.
 func collectFiles(paths []string) ([]string, error) {
 	var files []string
 	for _, p := range paths {
@@ -236,7 +240,9 @@ func collectFiles(paths []string) ([]string, error) {
 			return nil, fmt.Errorf("stat %s: %w", p, err)
 		}
 		if !info.IsDir() {
-			files = append(files, p)
+			if isIndexableFile(p) {
+				files = append(files, p)
+			}
 			continue
 		}
 		err = filepath.WalkDir(p, func(path string, d os.DirEntry, err error) error {
@@ -245,12 +251,14 @@ func collectFiles(paths []string) ([]string, error) {
 			}
 			if d.IsDir() {
 				switch d.Name() {
-				case ".git", "node_modules", "vendor", ".jig", "third_party":
+				case ".git", "node_modules", "vendor", ".jig", "third_party",
+					"dist", "build", "coverage", "target", "__pycache__",
+					".venv", "venv", ".cache", ".next", ".nuxt", ".turbo":
 					return filepath.SkipDir
 				}
 				return nil
 			}
-			if d.Type().IsRegular() {
+			if d.Type().IsRegular() && isIndexableFile(path) {
 				files = append(files, path)
 			}
 			return nil

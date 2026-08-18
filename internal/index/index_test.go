@@ -103,6 +103,61 @@ func newFakeEmbed(t *testing.T, dim int) *embed.Client {
 	return embed.New(srv.URL)
 }
 
+func TestCollectFilesSkipsBuildAndBinary(t *testing.T) {
+	dir := t.TempDir()
+	write := func(rel string) {
+		p := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("hello"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, rel := range []string{
+		"docs/a.md",
+		"src/main.go",
+		"README.md",
+		"logo.png",
+		"report.docx",
+		"font.woff2",
+		"dist/assets/app.js",
+		"build/out.txt",
+		"node_modules/pkg/index.js",
+		"bun.lock",
+	} {
+		write(rel)
+	}
+
+	files, err := collectFiles([]string{dir})
+	if err != nil {
+		t.Fatalf("collectFiles: %v", err)
+	}
+
+	got := map[string]bool{}
+	for _, f := range files {
+		rel, err := filepath.Rel(dir, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got[rel] = true
+	}
+
+	for _, want := range []string{"docs/a.md", "src/main.go", "README.md"} {
+		if !got[want] {
+			t.Errorf("missing %q", want)
+		}
+	}
+	for _, skip := range []string{
+		"logo.png", "report.docx", "font.woff2",
+		"dist/assets/app.js", "build/out.txt", "node_modules/pkg/index.js", "bun.lock",
+	} {
+		if got[skip] {
+			t.Errorf("should have skipped %q", skip)
+		}
+	}
+}
+
 func TestIndexEndToEnd(t *testing.T) {
 	fq, qc := newFakeQdrant(t)
 	ec := newFakeEmbed(t, 3)

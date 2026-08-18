@@ -29,20 +29,20 @@ func newServiceQdrantCommand() *cobra.Command {
 		Short: "Manage the Qdrant vector database",
 	}
 
-	cmd.AddCommand(newServiceQdrantUpCommand())
-	cmd.AddCommand(newServiceQdrantDownCommand())
+	cmd.AddCommand(newServiceQdrantStartCommand())
+	cmd.AddCommand(newServiceQdrantStopCommand())
 	cmd.AddCommand(newServiceQdrantStatusCommand())
 
 	return cmd
 }
 
-func newServiceQdrantUpCommand() *cobra.Command {
+func newServiceQdrantStartCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:   "up",
+		Use:   "start",
 		Short: "Start Qdrant",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := service.QdrantUp(); err != nil {
-				return fmt.Errorf("qdrant up: %w", err)
+			if err := service.QdrantStart(); err != nil {
+				return fmt.Errorf("qdrant start: %w", err)
 			}
 			if !jsonOutput {
 				fmt.Println("Qdrant started (jig-qdrant on :6333)")
@@ -52,13 +52,13 @@ func newServiceQdrantUpCommand() *cobra.Command {
 	}
 }
 
-func newServiceQdrantDownCommand() *cobra.Command {
+func newServiceQdrantStopCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:   "down",
+		Use:   "stop",
 		Short: "Stop Qdrant",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := service.QdrantDown(); err != nil {
-				return fmt.Errorf("qdrant down: %w", err)
+			if err := service.QdrantStop(); err != nil {
+				return fmt.Errorf("qdrant stop: %w", err)
 			}
 			if !jsonOutput {
 				fmt.Println("Qdrant stopped")

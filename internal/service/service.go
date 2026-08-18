@@ -52,14 +52,14 @@ type QdrantState struct {
 	Detail  string `json:"detail,omitempty"`
 }
 
-// QdrantUp starts Qdrant via Docker Compose, binding its storage
+// QdrantStart starts Qdrant via Docker Compose, binding its storage
 // volume to the XDG data directory so vectors persist outside the repo.
-func QdrantUp() error {
+func QdrantStart() error {
 	return compose("up", "-d")
 }
 
-// QdrantDown stops and removes the Qdrant container.
-func QdrantDown() error {
+// QdrantStop stops and removes the Qdrant container.
+func QdrantStop() error {
 	return compose("down")
 }
 

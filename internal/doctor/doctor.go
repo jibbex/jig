@@ -529,7 +529,7 @@ func checkQdrantContainer() Check {
 		return Check{Plane: "services", Name: "qdrant", Status: StatusWarn, Message: "Cannot query Qdrant: " + err.Error()}
 	}
 	if !st.Running {
-		return Check{Plane: "services", Name: "qdrant", Status: StatusWarn, Message: "Qdrant not running — run: jig service qdrant up"}
+		return Check{Plane: "services", Name: "qdrant", Status: StatusWarn, Message: "Qdrant not running — run: jig service qdrant start"}
 	}
 	return Check{Plane: "services", Name: "qdrant", Status: StatusOK, Message: "Qdrant running", Detail: map[string]string{"status": st.Detail}}
 }

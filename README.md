@@ -34,7 +34,7 @@ All commands honor `--json` for agent consumption.
 make build                 # compile bin/jig
 jig doctor                 # check the environment
 jig llama build            # build llama.cpp with SYCL (see docs/llama-sycl.md)
-jig service qdrant up      # start Qdrant
+jig service qdrant start  # start Qdrant
 jig service embed start    # start the embedding server
 jig model pull <name>      # download a model from its registry source
 jig benchmark run system   # capture the system fingerprint

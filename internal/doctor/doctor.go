@@ -12,6 +12,9 @@ import (
 	"strings"
 
 	"github.com/jibbex/jig/internal/config/xdgpath"
+	"github.com/jibbex/jig/internal/llamacpp"
+	"github.com/jibbex/jig/internal/qdrant"
+	"github.com/jibbex/jig/internal/service"
 )
 
 // Status is the tri-state result of a diagnostic check.
@@ -57,10 +60,10 @@ func Run() Report {
 	r.add(checkLlamaCppCheckout())
 	r.add(checkLlamaCppBuild())
 	r.add(checkModelStore())
-	r.add(checkOldDataRoot())
 
 	// Services plane
 	r.add(checkQdrantContainer())
+	r.add(checkQdrantWorking())
 	r.add(checkEmbedServer())
 
 	// Knowledge plane (minimal at phase 1)
@@ -84,6 +87,28 @@ func (r *Report) summarize() {
 		case StatusFail:
 			r.Summary.Fail++
 		}
+	}
+}
+
+// repoRoot walks up from the working directory to the jig checkout,
+// identified by a go.mod alongside third_party/. Reports "." when jig
+// runs outside its own repository.
+func repoRoot() string {
+	dir, err := os.Getwd()
+	if err != nil {
+		return "."
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			if _, err := os.Stat(filepath.Join(dir, "third_party")); err == nil {
+				return dir
+			}
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return "."
+		}
+		dir = parent
 	}
 }
 
@@ -302,8 +327,10 @@ func checkSyclLS() Check {
 		}
 	}
 
-	// Also try running it via bash with setvars sourced
-	out, err := exec.Command("bash", "-c", "source /opt/intel/oneapi/setvars.sh --force 2>/dev/null && sycl-ls 2>/dev/null").Output()
+	// Also try running it via bash with setvars sourced. setvars.sh prints
+	// its own banner to stdout, so it must be discarded here or the banner
+	// would be counted as devices.
+	out, err := exec.Command("bash", "-c", "source /opt/intel/oneapi/setvars.sh --force >/dev/null 2>&1 && sycl-ls 2>/dev/null").Output()
 	if err != nil || len(out) == 0 {
 		if found != "" {
 			return Check{
@@ -353,27 +380,24 @@ func checkSyclLS() Check {
 }
 
 func checkLlamaCppCheckout() Check {
-	// Check ~/projects/llama.cpp
-	home, _ := os.UserHomeDir()
-	checkout := filepath.Join(home, "projects", "llama.cpp")
-	if _, err := os.Stat(checkout); err != nil {
+	submodule := filepath.Join(repoRoot(), "third_party", "llama.cpp")
+	if _, err := os.Stat(submodule); err != nil {
 		return Check{
 			Plane:   "host",
 			Name:    "llama.cpp-checkout",
 			Status:  StatusWarn,
-			Message: "llama.cpp checkout not found at " + checkout,
+			Message: "llama.cpp submodule not checked out — run: git submodule update --init",
 		}
 	}
 
-	// Check git revision
-	out, err := exec.Command("git", "-C", checkout, "describe", "--tags").Output()
+	out, err := exec.Command("git", "-C", submodule, "describe", "--tags").Output()
 	if err != nil {
 		return Check{
 			Plane:   "host",
 			Name:    "llama.cpp-checkout",
 			Status:  StatusWarn,
-			Message: "llama.cpp checkout exists but git describe failed",
-			Detail:  map[string]string{"path": checkout},
+			Message: "llama.cpp present but git describe failed",
+			Detail:  map[string]string{"path": submodule},
 		}
 	}
 	tag := strings.TrimSpace(string(out))
@@ -382,55 +406,41 @@ func checkLlamaCppCheckout() Check {
 		Name:    "llama.cpp-checkout",
 		Status:  StatusOK,
 		Message: "llama.cpp at " + tag,
-		Detail: map[string]string{
-			"path": checkout,
-			"tag":  tag,
-		},
+		Detail:  map[string]string{"path": submodule, "tag": tag},
 	}
 }
 
 func checkLlamaCppBuild() Check {
-	// Check the old build directory and the jig build directory
-	buildDir := xdgpath.Build()
-	oldBuild := filepath.Join(os.Getenv("HOME"), ".local-ai", "build", "llama.cpp-sycl")
+	info := llamacpp.GatherInfo()
 
-	// Check if any build exists
-	manifest := filepath.Join(buildDir, "jig-build.json")
-	if _, err := os.Stat(manifest); err == nil {
+	if info.Manifest == nil {
+		msg := "No SYCL build found — run: jig llama build"
+		if info.ManifestError != "" {
+			msg = "Build manifest unreadable: " + info.ManifestError
+		}
 		return Check{
-			Plane:   "host",
-			Name:    "llama.cpp-build",
-			Status:  StatusOK,
-			Message: "SYCL build manifest found",
-			Detail: map[string]string{
-				"build_dir": buildDir,
-				"manifest":  manifest,
-			},
+			Plane: "host", Name: "llama.cpp-build", Status: StatusWarn, Message: msg,
+			Detail: map[string]string{"build_dir": info.BuildDir},
 		}
 	}
 
-	// Check old build
-	oldServer := filepath.Join(oldBuild, "bin", "llama-server")
-	if _, err := os.Stat(oldServer); err == nil {
+	if !info.SYCLLinked {
 		return Check{
-			Plane:   "host",
-			Name:    "llama.cpp-build",
-			Status:  StatusWarn,
-			Message: "Old SYCL build exists at ~/.local-ai/build — not yet migrated to XDG path",
-			Detail: map[string]string{
-				"old_build":  oldBuild,
-				"jig_build":  buildDir,
-				"old_server": oldServer,
-			},
+			Plane: "host", Name: "llama.cpp-build", Status: StatusFail,
+			Message: "build does not link SYCL — it may have silently fallen back to CPU",
+			Detail:  map[string]string{"build_dir": info.BuildDir},
 		}
 	}
 
+	status := StatusOK
+	msg := "SYCL build present"
+	if info.Stale {
+		status = StatusWarn
+		msg = "SYCL build present but stale — re-run: jig llama build"
+	}
 	return Check{
-		Plane:   "host",
-		Name:    "llama.cpp-build",
-		Status:  StatusWarn,
-		Message: "No SYCL build found — run: jig llama build",
-		Detail:  map[string]string{"build_dir": buildDir},
+		Plane: "host", Name: "llama.cpp-build", Status: status, Message: msg,
+		Detail: map[string]string{"build_dir": info.BuildDir, "revision": info.Manifest.LlamaCppRev},
 	}
 }
 
@@ -511,171 +521,41 @@ func checkModelStore() Check {
 	}
 }
 
-func checkOldDataRoot() Check {
-	home, _ := os.UserHomeDir()
-	oldRoot := filepath.Join(home, ".local-ai")
-	if _, err := os.Stat(oldRoot); err != nil {
-		return Check{
-			Plane:   "host",
-			Name:    "old-data-root",
-			Status:  StatusOK,
-			Message: "No stale ~/.local-ai directory",
-		}
-	}
-
-	entries, _ := os.ReadDir(oldRoot)
-	size := dirSize(oldRoot)
-
-	return Check{
-		Plane:   "host",
-		Name:    "old-data-root",
-		Status:  StatusWarn,
-		Message: fmt.Sprintf("Stale ~/.local-ai directory exists (%d entries, %s) — migrate to XDG path", len(entries), formatSize(size)),
-		Detail: map[string]string{
-			"path":    oldRoot,
-			"entries": fmt.Sprintf("%d", len(entries)),
-			"size":    formatSize(size),
-		},
-	}
-}
-
-func dirSize(path string) int64 {
-	var size int64
-	filepath.Walk(path, func(_ string, info os.FileInfo, err error) error {
-		if err != nil || info == nil {
-			return nil
-		}
-		if !info.IsDir() {
-			size += info.Size()
-		}
-		return nil
-	})
-	return size
-}
-
-func formatSize(bytes int64) string {
-	const (
-		KB = 1024
-		MB = KB * 1024
-		GB = MB * 1024
-	)
-	switch {
-	case bytes >= GB:
-		return fmt.Sprintf("%.1f GB", float64(bytes)/GB)
-	case bytes >= MB:
-		return fmt.Sprintf("%.1f MB", float64(bytes)/MB)
-	case bytes >= KB:
-		return fmt.Sprintf("%.1f KB", float64(bytes)/KB)
-	default:
-		return fmt.Sprintf("%d B", bytes)
-	}
-}
-
 // --- Services plane checks ---
 
 func checkQdrantContainer() Check {
-	// Check via docker
-	out, err := exec.Command("docker", "ps", "-a", "--format", "{{.Names}}\t{{.Status}}\t{{.Image}}", "--filter", "name=qdrant").Output()
+	st, err := service.QdrantStatus()
 	if err != nil {
-		return Check{
-			Plane:   "services",
-			Name:    "qdrant",
-			Status:  StatusWarn,
-			Message: "Cannot query Docker for Qdrant containers",
-		}
+		return Check{Plane: "services", Name: "qdrant", Status: StatusWarn, Message: "Cannot query Qdrant: " + err.Error()}
 	}
+	if !st.Running {
+		return Check{Plane: "services", Name: "qdrant", Status: StatusWarn, Message: "Qdrant not running — run: jig service qdrant up"}
+	}
+	return Check{Plane: "services", Name: "qdrant", Status: StatusOK, Message: "Qdrant running", Detail: map[string]string{"status": st.Detail}}
+}
 
-	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-	containers := make([]string, 0)
-	for _, line := range lines {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		containers = append(containers, line)
+// checkQdrantWorking verifies the Qdrant API actually serves, not just
+// that a container is running.
+func checkQdrantWorking() Check {
+	client := qdrant.New("http://localhost:6333")
+	if _, err := client.ListCollections(); err != nil {
+		return Check{Plane: "services", Name: "qdrant-working", Status: StatusWarn, Message: "Qdrant API not responding: " + err.Error()}
 	}
-
-	if len(containers) == 0 {
-		return Check{
-			Plane:   "services",
-			Name:    "qdrant",
-			Status:  StatusWarn,
-			Message: "No Qdrant containers found — run: jig service up qdrant",
-		}
-	}
-
-	// Check for the old-named container
-	hasOld := false
-	hasJig := false
-	for _, c := range containers {
-		if strings.Contains(c, "local-ai-qdrant") {
-			hasOld = true
-		}
-		if strings.Contains(c, "jig-qdrant") {
-			hasJig = true
-		}
-	}
-
-	if hasOld && !hasJig {
-		return Check{
-			Plane:   "services",
-			Name:    "qdrant",
-			Status:  StatusWarn,
-			Message: "Old 'local-ai-qdrant' container running — needs rename to jig-qdrant",
-			Detail:  map[string]string{"containers": strings.Join(containers, "\n")},
-		}
-	}
-
-	if hasJig {
-		return Check{
-			Plane:   "services",
-			Name:    "qdrant",
-			Status:  StatusOK,
-			Message: "jig-qdrant container running",
-			Detail:  map[string]string{"containers": strings.Join(containers, "\n")},
-		}
-	}
-
-	// Some qdrant container exists
-	return Check{
-		Plane:   "services",
-		Name:    "qdrant",
-		Status:  StatusWarn,
-		Message: "Qdrant container exists but is not jig-qdrant",
-		Detail:  map[string]string{"containers": strings.Join(containers, "\n")},
-	}
+	return Check{Plane: "services", Name: "qdrant-working", Status: StatusOK, Message: "Qdrant API responds"}
 }
 
 func checkEmbedServer() Check {
-	// Check if llama-server is running on :8181
-	out, err := exec.Command("curl", "-sf", "http://127.0.0.1:8181/health").Output()
+	st, err := service.EmbedStatus()
 	if err != nil {
-		return Check{
-			Plane:   "services",
-			Name:    "embed-server",
-			Status:  StatusWarn,
-			Message: "Embedding server not responding on :8181",
-		}
+		return Check{Plane: "services", Name: "embed-server", Status: StatusWarn, Message: err.Error()}
 	}
-
-	resp := strings.TrimSpace(string(out))
-	if !strings.Contains(resp, "ok") {
-		return Check{
-			Plane:   "services",
-			Name:    "embed-server",
-			Status:  StatusWarn,
-			Message: "Embedding server responded but status unclear: " + resp,
-		}
+	if !st.Running {
+		return Check{Plane: "services", Name: "embed-server", Status: StatusWarn, Message: "Embedding server not running — run: jig service embed start"}
 	}
-
-	// Check if it's managed by jig or standalone
-	return Check{
-		Plane:   "services",
-		Name:    "embed-server",
-		Status:  StatusWarn,
-		Message: "Embedding server alive on :8181 but not managed by jig (standalone process)",
-		Detail:  map[string]string{"url": "http://127.0.0.1:8181", "response": resp},
+	if !st.Healthy {
+		return Check{Plane: "services", Name: "embed-server", Status: StatusWarn, Message: "Embedding server running but not healthy", Detail: map[string]string{"port": fmt.Sprintf("%d", st.Port)}}
 	}
+	return Check{Plane: "services", Name: "embed-server", Status: StatusOK, Message: "Embedding server healthy", Detail: map[string]string{"port": fmt.Sprintf("%d", st.Port)}}
 }
 
 func checkQdrantData() Check {

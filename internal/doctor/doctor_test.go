@@ -1,7 +1,6 @@
 package doctor
 
 import (
-	"strings"
 	"testing"
 )
 
@@ -56,24 +55,6 @@ func TestRunIncludesGo(t *testing.T) {
 	}
 	if !found {
 		t.Error("report does not include a 'go' check")
-	}
-}
-
-func TestFormatSize(t *testing.T) {
-	tests := []struct {
-		bytes int64
-		want  string
-	}{
-		{512, "512 B"},
-		{2048, "2.0 KB"},
-		{241 * 1024 * 1024, "241.0 MB"},
-		{8700 * 1024 * 1024, "8.5 GB"},
-	}
-	for _, tt := range tests {
-		got := formatSize(tt.bytes)
-		if !strings.HasPrefix(got, strings.Split(tt.want, " ")[0]) {
-			t.Errorf("formatSize(%d) = %q, want %q", tt.bytes, got, tt.want)
-		}
 	}
 }
 

@@ -1,0 +1,10 @@
+name: embed-bge
+kind: embed
+summary: Embedding latency and throughput on bge-small-en-v1.5
+requires: [embed_server]
+params:
+  model: bge-small-en-v1.5-q4_k_m
+  corpus_size: 100
+  batch_size: 32
+  repetitions: 3
+  words_per_doc: 64

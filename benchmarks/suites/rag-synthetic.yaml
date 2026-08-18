@@ -1,0 +1,9 @@
+name: rag-synthetic
+kind: rag
+summary: End-to-end RAG indexing and retrieval on a synthetic corpus
+requires: [embed_server, qdrant]
+params:
+  corpus_docs: 50
+  words_per_doc: 128
+  queries: 10
+  limit: 5

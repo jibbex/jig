@@ -12,6 +12,8 @@ import (
 )
 
 func newBenchmarkCommand() *cobra.Command {
+	var embedURL, qdrantURL string
+
 	cmd := &cobra.Command{
 		Use:   "benchmark",
 		Short: "Run and compare benchmarks",
@@ -20,9 +22,12 @@ Results are appended as JSONL and never overwritten, so history is
 preserved for comparison.`,
 	}
 
+	cmd.PersistentFlags().StringVar(&embedURL, "embed-url", "http://localhost:8080", "embedding server URL")
+	cmd.PersistentFlags().StringVar(&qdrantURL, "qdrant-url", "http://localhost:6333", "Qdrant URL")
+
 	cmd.AddCommand(newBenchmarkSystemCommand())
 	cmd.AddCommand(newBenchmarkListCommand())
-	cmd.AddCommand(newBenchmarkRunCommand())
+	cmd.AddCommand(newBenchmarkRunCommand(&embedURL, &qdrantURL))
 	cmd.AddCommand(newBenchmarkResultsCommand())
 	cmd.AddCommand(newBenchmarkCompareCommand())
 
@@ -115,10 +120,12 @@ func loadSuitesCLI() ([]bench.Suite, error) {
 // benchRegistry assembles the runners for every implemented kind. The
 // llm runner needs the model registry, which is resolved here in cli
 // and injected so the bench package stays free of cli path concerns.
-func benchRegistry() *bench.Registry {
+func benchRegistry(embedURL, qdrantURL string) *bench.Registry {
 	r := bench.NewRegistry()
 	r.Register(bench.KindSystem, bench.SystemRunner{})
 	r.Register(bench.KindLLM, bench.NewLlamaBenchRunner(resolveModelPath))
+	r.Register(bench.KindEmbed, bench.NewEmbedRunner(embedURL))
+	r.Register(bench.KindRAG, bench.NewRAGRunner(embedURL, qdrantURL))
 	return r
 }
 
@@ -138,7 +145,7 @@ func resolveModelPath(name string) (string, error) {
 	return entry.ResolvePath(), nil
 }
 
-func newBenchmarkRunCommand() *cobra.Command {
+func newBenchmarkRunCommand(embedURL, qdrantURL *string) *cobra.Command {
 	return &cobra.Command{
 		Use:   "run <suite>",
 		Short: "Run a benchmark suite",
@@ -160,7 +167,7 @@ func newBenchmarkRunCommand() *cobra.Command {
 				return fmt.Errorf("suite %q not found — run: jig benchmark list", args[0])
 			}
 
-			runner, ok := benchRegistry().Runner(suite.Kind)
+			runner, ok := benchRegistry(*embedURL, *qdrantURL).Runner(suite.Kind)
 			if !ok {
 				return fmt.Errorf("no runner registered for kind %q", suite.Kind)
 			}
@@ -289,6 +296,22 @@ func printRun(run *bench.Run) {
 		for _, r := range results {
 			fmt.Printf("%-40s %-12s %12.2f\n", r.ModelFilename, r.TestTime, r.AvgTS)
 		}
+	case bench.KindEmbed:
+		res, err := run.EmbedResult()
+		if err != nil {
+			fmt.Printf("error decoding results: %v\n", err)
+			return
+		}
+		fmt.Printf("model=%s avg_batch_latency=%.2fms throughput=%.1f texts/s\n",
+			res.Model, res.AvgBatchLatencyMS, res.ThroughputTextsPerSec)
+	case bench.KindRAG:
+		res, err := run.RAGResult()
+		if err != nil {
+			fmt.Printf("error decoding results: %v\n", err)
+			return
+		}
+		fmt.Printf("chunks=%d index=%.2fs (%.1f chunks/s) avg_query=%.2fms (%.1f q/s)\n",
+			res.Chunks, res.IndexSeconds, res.IndexChunksPerSec, res.AvgQueryLatencyMS, res.QueriesPerSec)
 	default:
 		fmt.Printf("captured: %s\n", run.System.CapturedAt)
 	}

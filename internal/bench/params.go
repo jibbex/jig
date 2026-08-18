@@ -1,5 +1,15 @@
 package bench
 
+// getString extracts a string parameter.
+func getString(m map[string]any, key string) (string, bool) {
+	v, ok := m[key]
+	if !ok {
+		return "", false
+	}
+	s, ok := v.(string)
+	return s, ok
+}
+
 // getStringList extracts a []string parameter from a suite's params. A
 // single string is accepted as a one-element list for convenience.
 func getStringList(m map[string]any, key string) ([]string, bool) {

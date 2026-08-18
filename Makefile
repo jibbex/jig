@@ -1,4 +1,5 @@
-.PHONY: build test fmt vet check clean install
+.PHONY: all
+all: build test fmt vet check clean install
 
 GO ?= /usr/local/go/bin/go
 
@@ -57,3 +58,18 @@ install: build
 		install -m 0644 benchmarks/models.yaml $(CONFIG_HOME)/jig/models.yaml; \
 		echo "installed registry to $(CONFIG_HOME)/jig/models.yaml"; \
 	fi
+
+.PHONY: help
+help:
+	@echo "Usage: make [command]"
+	@echo ""
+	@echo "Commands:"
+	@echo "  all           	: Builds and copies binaries."
+	@echo "  build  		: Compiles the application for Linux AMD64."
+	@echo "  test     		: Create and runs unit-tests."
+	@echo "  fmt  			: Formats Go source."
+	@echo "  vet    		: Runs the compiled server application. Requires environment variables."
+	@echo "  check         	: Runs the compiled CLI application. Pass arguments with ARGS=\"...\""
+	@echo "  clean         	: Removes compiled binaries." 
+	@echo "  install       	: Installs jig to PATH"
+	@echo "  help          	: Displays this help message."

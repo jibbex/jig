@@ -41,6 +41,16 @@ func TestEmbedStatusNotRunning(t *testing.T) {
 	}
 }
 
+func TestEmbedServerArgs(t *testing.T) {
+	args := embedServerArgs("/m.gguf", 9999)
+	joined := strings.Join(args, " ")
+	for _, want := range []string{"-m /m.gguf", "--embedding", "--port 9999", "-ngl 99", "-ub 2048"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("args missing %q: %v", want, args)
+		}
+	}
+}
+
 func TestEmbedHealthy(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/health" {

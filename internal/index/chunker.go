@@ -8,11 +8,11 @@ type Chunker struct {
 }
 
 // DefaultChunker returns a chunker sized for the default 512-token
-// embedding model (bge-small-en-v1.5). ~800 characters of dense code
-// tokenize to roughly 300 tokens, leaving margin under the 512 limit so
-// a chunk never exceeds the model's context window.
+// embedding model (bge-small-en-v1.5). Dense source tokenizes to ~1.5
+// characters per token, so 500 characters stay well under the limit
+// while remaining large enough to carry useful context.
 func DefaultChunker() Chunker {
-	return Chunker{MaxChars: 800, Overlap: 80}
+	return Chunker{MaxChars: 500, Overlap: 50}
 }
 
 // Split partitions text into chunks of at most MaxChars characters,

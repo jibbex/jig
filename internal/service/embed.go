@@ -55,14 +55,7 @@ func EmbedStart(modelPath string, port int) (*embedState, error) {
 		return nil, fmt.Errorf("open log: %w", err)
 	}
 
-	args := []string{
-		"-m", modelPath,
-		"--embedding",
-		"--host", "127.0.0.1",
-		"--port", strconv.Itoa(port),
-		"-ngl", "99",
-	}
-
+	args := embedServerArgs(modelPath, port)
 	cmd := exec.Command(server, args...)
 	cmd.Env = env.AsEnviron()
 	cmd.Stdout = logFile
@@ -119,6 +112,20 @@ func EmbedStatus() (EmbedState, error) {
 		status.Healthy = embedHealthy(st.Port)
 	}
 	return status, nil
+}
+
+// embedServerArgs builds the llama-server argument list for embedding
+// mode. -ub raises the physical batch above its 512 default so dense
+// source chunks do not exceed it.
+func embedServerArgs(modelPath string, port int) []string {
+	return []string{
+		"-m", modelPath,
+		"--embedding",
+		"--host", "127.0.0.1",
+		"--port", strconv.Itoa(port),
+		"-ngl", "99",
+		"-ub", "2048",
+	}
 }
 
 func writeEmbedState(st *embedState) error {

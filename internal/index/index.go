@@ -55,6 +55,15 @@ type Indexer struct {
 	Qdrant   *qdrant.Client
 	Chunker  Chunker
 	Pipeline int
+	// Progress, when non-nil, receives one-line reports as indexing
+	// proceeds so a long run does not look frozen.
+	Progress func(string)
+}
+
+func (ix *Indexer) report(msg string) {
+	if ix.Progress != nil {
+		ix.Progress(msg)
+	}
 }
 
 // chunkRef is a chunk paired with its stable point ID and provenance.
@@ -71,6 +80,7 @@ func (ix *Indexer) Index(project string, paths []string) (*IndexStats, error) {
 	if err != nil {
 		return nil, err
 	}
+	ix.report(fmt.Sprintf("found %d files", len(files)))
 
 	var chunks []chunkRef
 	fileCount := 0
@@ -101,6 +111,8 @@ func (ix *Indexer) Index(project string, paths []string) (*IndexStats, error) {
 		}
 	}
 
+	ix.report(fmt.Sprintf("chunked %d chunks from %d files", len(chunks), fileCount))
+
 	if len(chunks) == 0 {
 		return nil, fmt.Errorf("no readable content in %v", paths)
 	}
@@ -114,6 +126,8 @@ func (ix *Indexer) Index(project string, paths []string) (*IndexStats, error) {
 	if err := ix.ensureCollection(coll, uint64(len(vectors[0]))); err != nil {
 		return nil, err
 	}
+
+	ix.report(fmt.Sprintf("upserting %d points into %s", len(chunks), coll))
 
 	points := make([]qdrant.Point, 0, len(chunks))
 	for i, c := range chunks {
@@ -136,12 +150,15 @@ func (ix *Indexer) Index(project string, paths []string) (*IndexStats, error) {
 }
 
 func (ix *Indexer) embedAll(chunks []chunkRef) ([][]float32, error) {
+	total := (len(chunks) + embedBatchSize - 1) / embedBatchSize
 	var vectors [][]float32
-	for start := 0; start < len(chunks); start += embedBatchSize {
+	for b := 0; b < total; b++ {
+		start := b * embedBatchSize
 		end := start + embedBatchSize
 		if end > len(chunks) {
 			end = len(chunks)
 		}
+		ix.report(fmt.Sprintf("embedding batch %d/%d", b+1, total))
 		batch := make([]string, 0, end-start)
 		for _, c := range chunks[start:end] {
 			batch = append(batch, c.text)

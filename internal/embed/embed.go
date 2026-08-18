@@ -19,7 +19,7 @@ type Client struct {
 	hc      *http.Client
 }
 
-// New returns a client for the given base URL (e.g. http://localhost:8080).
+// New returns a client for the given base URL (e.g. http://127.0.0.1:8080).
 func New(baseURL string) *Client {
 	return &Client{
 		baseURL: baseURL,

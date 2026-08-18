@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/jibbex/jig/internal/config"
@@ -23,8 +24,8 @@ retrieves the nearest chunks for a query. Retrieval always carries
 provenance, so an agent can trace a fact to its source.`,
 	}
 
-	cmd.PersistentFlags().StringVar(&embedURL, "embed-url", "http://localhost:8080", "embedding server URL")
-	cmd.PersistentFlags().StringVar(&qdrantURL, "qdrant-url", "http://localhost:6333", "Qdrant URL")
+	cmd.PersistentFlags().StringVar(&embedURL, "embed-url", "http://127.0.0.1:8080", "embedding server URL")
+	cmd.PersistentFlags().StringVar(&qdrantURL, "qdrant-url", "http://127.0.0.1:6333", "Qdrant URL")
 
 	cmd.AddCommand(
 		newIndexAddCommand(&embedURL, &qdrantURL),
@@ -59,6 +60,11 @@ func newIndexAddCommand(embedURL, qdrantURL *string) *cobra.Command {
 				Qdrant:   qdrant.New(*qdrantURL),
 				Chunker:  index.DefaultChunker(),
 				Pipeline: cfg.PipelineVersion,
+				Progress: func(msg string) {
+					if !jsonOutput {
+						fmt.Fprintf(os.Stderr, "  %s\n", msg)
+					}
+				},
 			}
 			stats, err := ix.Index(project, paths)
 			if err != nil {

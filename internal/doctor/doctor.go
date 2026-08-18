@@ -537,7 +537,7 @@ func checkQdrantContainer() Check {
 // checkQdrantWorking verifies the Qdrant API actually serves, not just
 // that a container is running.
 func checkQdrantWorking() Check {
-	client := qdrant.New("http://localhost:6333")
+	client := qdrant.New("http://127.0.0.1:6333")
 	if _, err := client.ListCollections(); err != nil {
 		return Check{Plane: "services", Name: "qdrant-working", Status: StatusWarn, Message: "Qdrant API not responding: " + err.Error()}
 	}

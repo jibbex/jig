@@ -42,9 +42,9 @@ func TestEmbedStatusNotRunning(t *testing.T) {
 }
 
 func TestEmbedServerArgs(t *testing.T) {
-	args := embedServerArgs("/m.gguf", 9999)
+	args := embedServerArgs("/m.gguf", 9999, 32)
 	joined := strings.Join(args, " ")
-	for _, want := range []string{"-m /m.gguf", "--embedding", "--port 9999", "-ngl 99", "-ub 2048"} {
+	for _, want := range []string{"-m /m.gguf", "--embedding", "--port 9999", "-ngl 32", "-c 512", "--pooling mean", "-b 512", "-ub 512"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("args missing %q: %v", want, args)
 		}

@@ -36,7 +36,14 @@ type EmbedState struct {
 
 // EmbedStart launches llama-server in embedding mode as a background
 // process under the captured oneAPI environment, and records its state.
-func EmbedStart(modelPath string, port int) (*embedState, error) {
+func EmbedStart(modelPath string, port, ngl int) (*embedState, error) {
+	// Refuse to start a second server: the port already answering means
+	// one is running, tracked or not. Starting anyway would bind-fail and
+	// overwrite the state file with a dead pid.
+	if embedHealthy(port) {
+		return nil, fmt.Errorf("an embedding server is already running on :%d — run: jig service embed stop first", port)
+	}
+
 	server := filepath.Join(xdgpath.Build(), "bin", "llama-server")
 	if _, err := os.Stat(server); err != nil {
 		return nil, fmt.Errorf("llama-server not found at %s — run: jig llama build", server)
@@ -55,7 +62,7 @@ func EmbedStart(modelPath string, port int) (*embedState, error) {
 		return nil, fmt.Errorf("open log: %w", err)
 	}
 
-	args := embedServerArgs(modelPath, port)
+	args := embedServerArgs(modelPath, port, ngl)
 	cmd := exec.Command(server, args...)
 	cmd.Env = env.AsEnviron()
 	cmd.Stdout = logFile
@@ -115,16 +122,21 @@ func EmbedStatus() (EmbedState, error) {
 }
 
 // embedServerArgs builds the llama-server argument list for embedding
-// mode. -ub raises the physical batch above its 512 default so dense
-// source chunks do not exceed it.
-func embedServerArgs(modelPath string, port int) []string {
+// mode. It mirrors the args of the long-running standalone server:
+// -c 512 -b 512 -ub 512 keep the physical batch equal to the context
+// (a ubatch larger than the context crashes the SYCL backend), and
+// --pooling mean is what bge models require for correct embeddings.
+func embedServerArgs(modelPath string, port, ngl int) []string {
 	return []string{
 		"-m", modelPath,
 		"--embedding",
 		"--host", "127.0.0.1",
 		"--port", strconv.Itoa(port),
-		"-ngl", "99",
-		"-ub", "2048",
+		"-ngl", strconv.Itoa(ngl),
+		"-c", "512",
+		"--pooling", "mean",
+		"-b", "512",
+		"-ub", "512",
 	}
 }
 

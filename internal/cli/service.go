@@ -104,7 +104,7 @@ func newServiceEmbedCommand() *cobra.Command {
 }
 
 func newServiceEmbedStartCommand() *cobra.Command {
-	var port int
+	var port, ngl int
 	var modelName string
 
 	cmd := &cobra.Command{
@@ -123,7 +123,7 @@ func newServiceEmbedStartCommand() *cobra.Command {
 				return err
 			}
 
-			st, err := service.EmbedStart(path, port)
+			st, err := service.EmbedStart(path, port, ngl)
 			if err != nil {
 				return err
 			}
@@ -139,6 +139,7 @@ func newServiceEmbedStartCommand() *cobra.Command {
 	}
 
 	cmd.Flags().IntVar(&port, "port", 8080, "port to listen on")
+	cmd.Flags().IntVar(&ngl, "ngl", 99, "GPU layers to offload (0 = CPU only)")
 	cmd.Flags().StringVar(&modelName, "model", "", "embedding model name (default: config embedding_model)")
 	return cmd
 }

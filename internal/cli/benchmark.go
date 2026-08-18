@@ -22,8 +22,8 @@ Results are appended as JSONL and never overwritten, so history is
 preserved for comparison.`,
 	}
 
-	cmd.PersistentFlags().StringVar(&embedURL, "embed-url", "http://localhost:8080", "embedding server URL")
-	cmd.PersistentFlags().StringVar(&qdrantURL, "qdrant-url", "http://localhost:6333", "Qdrant URL")
+	cmd.PersistentFlags().StringVar(&embedURL, "embed-url", "http://127.0.0.1:8080", "embedding server URL")
+	cmd.PersistentFlags().StringVar(&qdrantURL, "qdrant-url", "http://127.0.0.1:6333", "Qdrant URL")
 
 	cmd.AddCommand(newBenchmarkSystemCommand())
 	cmd.AddCommand(newBenchmarkListCommand())

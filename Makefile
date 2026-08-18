@@ -1,4 +1,4 @@
-.PHONY: all
+.PHONY: all build test fmt vet check clean install help
 all: build test fmt vet check clean install
 
 GO ?= /usr/local/go/bin/go
@@ -47,10 +47,10 @@ check: vet
 clean:
 	rm -rf bin/
 
-# The model registry ships with the binary: an installed jig has no
-# checkout to read benchmarks/models.yaml from.
+# The model registry, benchmark suites, prompts, and Qdrant compose file
+# ship with the binary: an installed jig has no checkout to read them from.
 install: build
-	install -d ~/.local/bin $(CONFIG_HOME)/jig
+	install -d ~/.local/bin $(CONFIG_HOME)/jig/suites $(CONFIG_HOME)/jig/prompts
 	install -m 0755 bin/jig ~/.local/bin/jig
 	@if [ -f $(CONFIG_HOME)/jig/models.yaml ]; then \
 		echo "keeping existing $(CONFIG_HOME)/jig/models.yaml"; \
@@ -58,18 +58,20 @@ install: build
 		install -m 0644 benchmarks/models.yaml $(CONFIG_HOME)/jig/models.yaml; \
 		echo "installed registry to $(CONFIG_HOME)/jig/models.yaml"; \
 	fi
+	install -m 0644 benchmarks/suites/*.yaml $(CONFIG_HOME)/jig/suites/
+	install -m 0644 prompts/*.md $(CONFIG_HOME)/jig/prompts/
+	install -m 0644 docker/compose.yaml $(CONFIG_HOME)/jig/docker-compose.yaml
 
-.PHONY: help
 help:
 	@echo "Usage: make [command]"
 	@echo ""
 	@echo "Commands:"
-	@echo "  all           	: Builds and copies binaries."
-	@echo "  build  		: Compiles the application for Linux AMD64."
-	@echo "  test     		: Create and runs unit-tests."
-	@echo "  fmt  			: Formats Go source."
-	@echo "  vet    		: Runs the compiled server application. Requires environment variables."
-	@echo "  check         	: Runs the compiled CLI application. Pass arguments with ARGS=\"...\""
-	@echo "  clean         	: Removes compiled binaries." 
-	@echo "  install       	: Installs jig to PATH"
-	@echo "  help          	: Displays this help message."
+	@echo "  all       : Runs build, test, fmt, vet, check, clean, and install."
+	@echo "  build     : Compiles jig into bin/."
+	@echo "  test      : Runs the unit tests."
+	@echo "  fmt       : Formats Go source."
+	@echo "  vet       : Reports suspicious constructs with go vet."
+	@echo "  check     : Runs vet, gofmt, and tests (the CI gate)."
+	@echo "  clean     : Removes compiled binaries."
+	@echo "  install   : Installs jig to PATH and ships its data files."
+	@echo "  help      : Displays this help message."
